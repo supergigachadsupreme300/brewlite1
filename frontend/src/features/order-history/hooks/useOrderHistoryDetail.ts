@@ -1,36 +1,32 @@
-'use client'
+'use client';
 
-import { useCallback, useEffect, useState } from 'react'
-import type { OrderDetail } from '../../order/types'
-import { fetchOrderHistoryDetail } from '../services/orderHistoryApi'
+import { useCallback, useEffect, useState } from 'react';
+import { getOrderById } from '../services/orderHistoryApi';
+import { Order } from '../types';
 
 export function useOrderHistoryDetail(orderId: string) {
-  const [order, setOrder] = useState<OrderDetail | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [order, setOrder] = useState<Order | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadOrder = useCallback(async () => {
     if (!orderId) {
-      setError('Mã đơn hàng không hợp lệ.')
-      setIsLoading(false)
-      return
+      setError('Mã đơn hàng không hợp lệ.');
+      setLoading(false);
+      return;
     }
-
-    setIsLoading(true)
-    setError('')
+    setLoading(true);
+    setError(null);
     try {
-      setOrder(await fetchOrderHistoryDetail(orderId))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải chi tiết đơn hàng.')
-      setOrder(null)
+      setOrder(await getOrderById(orderId));
+    } catch {
+      setOrder(null);
+      setError('Không tìm thấy đơn hàng hoặc không thể tải chi tiết.');
     } finally {
-      setIsLoading(false)
+      setLoading(false);
     }
-  }, [orderId])
+  }, [orderId]);
 
-  useEffect(() => {
-    void loadOrder()
-  }, [loadOrder])
-
-  return { order, isLoading, error, reload: loadOrder }
+  useEffect(() => { void loadOrder(); }, [loadOrder]);
+  return { order, loading, error, retry: loadOrder };
 }

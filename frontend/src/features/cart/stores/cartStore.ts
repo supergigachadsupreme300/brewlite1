@@ -17,6 +17,18 @@ import {
   validateCartQuantity,
 } from '../utils/cartValidation'
 
+import {
+  findLine,
+  getCartLineId,
+  getTotalItems,
+  getTotalPrice,
+  normalizeToppings,
+  removeLine,
+  sanitizeCartItems,
+  setLineQuantity,
+  upsertLine,
+} from '../utils/cartLines'
+
 type ProductForCart = {
   productId: string
   name: string
@@ -34,11 +46,11 @@ type CartState = {
   ) => CartActionResult
 
   updateQuantity: (
-    productId: string,
+    lineId: string,
     quantity: number,
   ) => CartActionResult
 
-  removeItem: (productId: string) => void
+  removeItem: (lineId: string) => void
   clearCart: () => void
 
   getTotalItems: () => number
@@ -50,7 +62,6 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       items: [],
 
-      // Thêm sản phẩm vào giỏ hàng
       addItem: (product, input) => {
         const validationMessage = validateAddToCart(
           input,
@@ -64,9 +75,14 @@ export const useCartStore = create<CartState>()(
           }
         }
 
+        const unitPrice =
+          typeof input.unitPrice === 'number'
+            ? input.unitPrice
+            : product.unitPrice
+
         if (
-          !Number.isFinite(product.unitPrice) ||
-          product.unitPrice < 0
+          !Number.isFinite(unitPrice) ||
+          unitPrice < 0
         ) {
           return {
             success: false,
@@ -84,17 +100,19 @@ export const useCartStore = create<CartState>()(
           }
         }
 
-        const current = get().items.find(
-          (item) =>
-            item.productId === input.productId &&
-            item.size === input.size &&
-            JSON.stringify(item.toppings ?? []) === JSON.stringify(input.toppings ?? []),
-        )
+        const toppings = normalizeToppings(input.toppings)
+
+        const lineId = getCartLineId({
+          productId: input.productId,
+          size: input.size,
+          toppings,
+        })
+
+        const current = findLine(get().items, lineId)
 
         const nextQuantity =
           (current?.quantity ?? 0) + input.quantity
 
-        // Kiểm tra cả số lượng đã có trong giỏ
         if (nextQuantity > product.stock) {
           return {
             success: false,
@@ -104,42 +122,18 @@ export const useCartStore = create<CartState>()(
           }
         }
 
-        if (current) {
-          // Nếu đã có sản phẩm thì cộng số lượng
-          set((state) => ({
-            items: state.items.map((item) =>
-              item.productId === input.productId
-                ? {
-                    ...item,
-                    quantity: nextQuantity,
-                    stock: product.stock,
-                    unitPrice: typeof input.unitPrice === 'number' ? input.unitPrice : product.unitPrice,
-                    name: product.name,
-                    imageUrl: product.imageUrl ?? null,
-                    size: input.size,
-                    toppings: input.toppings,
-                  }
-                : item,
-            ),
-          }))
-        } else {
-          // Nếu chưa có thì thêm dòng sản phẩm mới
-          set((state) => ({
-            items: [
-              ...state.items,
-              {
-                productId: product.productId,
-                name: product.name,
-                unitPrice: typeof input.unitPrice === 'number' ? input.unitPrice : product.unitPrice,
-                stock: product.stock,
-                quantity: input.quantity,
-                imageUrl: product.imageUrl ?? null,
-                size: input.size,
-                toppings: input.toppings,
-              },
-            ],
-          }))
-        }
+        set((state) => ({
+          items: upsertLine(state.items, {
+            productId: product.productId,
+            name: product.name,
+            unitPrice,
+            stock: product.stock,
+            quantity: nextQuantity,
+            imageUrl: product.imageUrl ?? null,
+            size: input.size,
+            toppings,
+          }),
+        }))
 
         return {
           success: true,
@@ -147,11 +141,8 @@ export const useCartStore = create<CartState>()(
         }
       },
 
-      // Cập nhật số lượng sản phẩm
-      updateQuantity: (productId, quantity) => {
-        const item = get().items.find(
-          (entry) => entry.productId === productId,
-        )
+      updateQuantity: (lineId, quantity) => {
+        const item = findLine(get().items, lineId)
 
         if (!item) {
           return {
@@ -173,11 +164,7 @@ export const useCartStore = create<CartState>()(
         }
 
         set((state) => ({
-          items: state.items.map((entry) =>
-            entry.productId === productId
-              ? { ...entry, quantity }
-              : entry,
-          ),
+          items: setLineQuantity(state.items, lineId, quantity),
         }))
 
         return {
@@ -186,44 +173,36 @@ export const useCartStore = create<CartState>()(
         }
       },
 
-      // Xóa một sản phẩm
-      removeItem: (productId) => {
+      removeItem: (lineId) => {
         set((state) => ({
-          items: state.items.filter(
-            (item) => item.productId !== productId,
-          ),
+          items: removeLine(state.items, lineId),
         }))
       },
 
-      // Xóa toàn bộ giỏ hàng
       clearCart: () => {
         set({ items: [] })
       },
 
-      // Tổng số đơn vị sản phẩm trong giỏ
       getTotalItems: () => {
-        return get().items.reduce(
-          (total, item) => total + item.quantity,
-          0,
-        )
+        return getTotalItems(get().items)
       },
 
-      // Tổng tiền = đơn giá × số lượng
       getTotalPrice: () => {
-        return get().items.reduce(
-          (total, item) =>
-            total + item.unitPrice * item.quantity,
-          0,
-        )
+        return getTotalPrice(get().items)
       },
     }),
     {
       name: 'brewlite-cart',
       storage: createJSONStorage(() => localStorage),
 
-      // Chủ động khôi phục dữ liệu phía trình duyệt
-      // để hạn chế lỗi hydration của Next.js
       skipHydration: true,
+
+      merge: (persisted, current) => ({
+        ...current,
+        items: sanitizeCartItems(
+          (persisted as { items?: unknown } | undefined)?.items,
+        ),
+      }),
     },
   ),
 )

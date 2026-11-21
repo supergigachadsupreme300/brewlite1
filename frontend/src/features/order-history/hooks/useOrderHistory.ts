@@ -1,57 +1,38 @@
-'use client'
+'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { OrderDetail, OrderStatus } from '../../order/types'
-import { fetchOrderHistory } from '../services/orderHistoryApi'
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getOrders } from '../services/orderHistoryApi';
+import { Order, OrderHistoryStatusFilter } from '../types';
 
 export function useOrderHistory() {
-  const [orders, setOrders] = useState<OrderDetail[]>([])
-  const [keyword, setKeyword] = useState('')
-  const [status, setStatus] = useState<OrderStatus | 'ALL'>('ALL')
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<OrderHistoryStatusFilter>('ALL');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
-    setIsLoading(true)
-    setError('')
+    setLoading(true);
+    setError(null);
     try {
-      const result = await fetchOrderHistory()
-      setOrders(result)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải lịch sử đơn hàng.')
+      setOrders(await getOrders());
+    } catch {
+      setError('Không thể tải lịch sử đơn hàng. Vui lòng thử lại.');
     } finally {
-      setIsLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
-  useEffect(() => {
-    void loadOrders()
-  }, [loadOrders])
-
-  useEffect(() => {
-    const handleOrderCreated = () => void loadOrders()
-    window.addEventListener('brewlite:order-created', handleOrderCreated)
-    return () => window.removeEventListener('brewlite:order-created', handleOrderCreated)
-  }, [loadOrders])
+  useEffect(() => { void loadOrders(); }, [loadOrders]);
 
   const filteredOrders = useMemo(() => {
-    const normalizedKeyword = keyword.trim().toLowerCase()
+    const keyword = searchTerm.trim().toLowerCase();
     return orders.filter((order) => {
-      const matchesKeyword = !normalizedKeyword || order.id.toLowerCase().includes(normalizedKeyword)
-      const matchesStatus = status === 'ALL' || order.status === status
-      return matchesKeyword && matchesStatus
-    })
-  }, [orders, keyword, status])
+      const matchesId = !keyword || order.id.toLowerCase().includes(keyword);
+      const matchesStatus = statusFilter === 'ALL' || order.status.toUpperCase() === statusFilter;
+      return matchesId && matchesStatus;
+    });
+  }, [orders, searchTerm, statusFilter]);
 
-  return {
-    orders,
-    filteredOrders,
-    keyword,
-    setKeyword,
-    status,
-    setStatus,
-    isLoading,
-    error,
-    reload: loadOrders,
-  }
+  return { orders, filteredOrders, searchTerm, setSearchTerm, statusFilter, setStatusFilter, loading, error, retry: loadOrders };
 }

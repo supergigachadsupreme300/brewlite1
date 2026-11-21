@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useCartStore } from '../stores/cartStore'
+import { getCartLineId } from '../utils/cartLines'
 
 function formatVND(value: number): string {
   return new Intl.NumberFormat('vi-VN', {
@@ -107,7 +108,7 @@ export function CartView() {
           <div className="space-y-3">
             {items.map((item) => (
               <article
-                key={item.productId}
+                key={getCartLineId(item)}
                 className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:flex-row sm:items-center"
               >
                 {item.imageUrl ? (
@@ -154,7 +155,7 @@ export function CartView() {
                     disabled={item.quantity <= 1}
                     onClick={() =>
                       changeQuantity(
-                        item.productId,
+                        getCartLineId(item),
                         item.quantity - 1,
                       )
                     }
@@ -173,7 +174,7 @@ export function CartView() {
                     disabled={item.quantity >= item.stock}
                     onClick={() =>
                       changeQuantity(
-                        item.productId,
+                        getCartLineId(item),
                         item.quantity + 1,
                       )
                     }
@@ -185,7 +186,7 @@ export function CartView() {
                   <button
                     type="button"
                     onClick={() =>
-                      handleRemove(item.productId)
+                      handleRemove(getCartLineId(item))
                     }
                     className="ml-2 text-sm font-semibold text-red-600 hover:underline"
                   >

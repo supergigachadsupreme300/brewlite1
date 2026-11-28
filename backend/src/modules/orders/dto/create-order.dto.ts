@@ -20,6 +20,7 @@ export class CreateOrderItemDto {
 
   @IsOptional()
   @IsString()
+  @IsIn(['S', 'M', 'L'])
   size?: string
 
   @IsOptional()

@@ -76,6 +76,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 }) => {
   if (!isOpen) return null
 
+  const isAdmin =
+    typeof window !== 'undefined' &&
+    localStorage.getItem('brewlite_user_role') === 'ADMIN'
+  const isOwner =
+    typeof window !== 'undefined' &&
+    localStorage.getItem('brewlite_user_id') === order.userId
+
   const statusConfig = STATUS_CONFIG[order.status] || STATUS_CONFIG.PENDING
 
   return (
@@ -137,13 +144,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       >
                         Thanh toán lỗi (PAYMENT_FAILED)
                       </button>
-                      <button
-                        onClick={() => onStatusChange('CANCELLED')}
-                        disabled={isUpdating}
-                        className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
-                      >
-                        Hủy đơn (CANCELLED)
-                      </button>
+                      {isAdmin || isOwner ? (
+                        <button
+                          onClick={() => onStatusChange('CANCELLED')}
+                          disabled={isUpdating}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
+                        >
+                          Hủy đơn (CANCELLED)
+                        </button>
+                      ) : null}
                     </>
                   )}
 
@@ -156,13 +165,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       >
                         Thử lại thanh toán (PAID)
                       </button>
-                      <button
-                        onClick={() => onStatusChange('CANCELLED')}
-                        disabled={isUpdating}
-                        className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
-                      >
-                        Hủy đơn (CANCELLED)
-                      </button>
+                      {isAdmin || isOwner ? (
+                        <button
+                          onClick={() => onStatusChange('CANCELLED')}
+                          disabled={isUpdating}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
+                        >
+                          Hủy đơn (CANCELLED)
+                        </button>
+                      ) : null}
                     </>
                   )}
 
@@ -185,13 +196,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       >
                         Pha xong $\to$ Mời tới quầy (READY)
                       </button>
-                      <button
-                        onClick={() => onStatusChange('CANCELLED')}
-                        disabled={isUpdating}
-                        className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
-                      >
-                        Hủy đơn (CANCELLED)
-                      </button>
+                      {isAdmin ? (
+                        <button
+                          onClick={() => onStatusChange('CANCELLED')}
+                          disabled={isUpdating}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
+                        >
+                          Hủy đơn (CANCELLED)
+                        </button>
+                      ) : null}
                     </>
                   )}
 

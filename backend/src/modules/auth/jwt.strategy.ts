@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
 import { ExtractJwt, Strategy } from 'passport-jwt'
-import { resolveRole } from '../../common/admin.util'
+
 import { PrismaService } from '../../prisma/prisma.service'
 
 @Injectable()
@@ -20,7 +20,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: user.id,
       email: user.email,
       name: user.name,
-      role: resolveRole(user.email),
+      role: (user.role as 'ADMIN' | 'USER') ?? 'USER',
     }
   }
 }

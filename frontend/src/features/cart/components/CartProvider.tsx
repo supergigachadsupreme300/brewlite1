@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import {
   fetchProductDetail,
@@ -16,6 +16,12 @@ import type {
 } from '../../product-detail/types'
 
 import { useCartStore } from '../stores/cartStore'
+import {
+  clearRemoteCart,
+  fetchCart,
+  getClientId,
+  saveCart,
+} from '../services/cartApi'
 
 type CartProviderProps = {
   children: React.ReactNode
@@ -27,6 +33,9 @@ export function CartProvider({
   const addItem = useCartStore(
     (state) => state.addItem,
   )
+
+  const saveTimer = useRef<any>(null)
+  const currentClientId = useRef<string>(getClientId())
 
   useEffect(() => {
     // Khôi phục giỏ hàng đã lưu trong localStorage
@@ -65,12 +74,71 @@ export function CartProvider({
       } catch {
         // ignore
       }
+      const clientId = getClientId()
+      void clearRemoteCart(clientId)
     }
     window.addEventListener('brewlite:cart-cleared', handleCartCleared)
+
+    // Load cart from backend for the current user (if logged in)
+    const loadCart = async () => {
+      const clientId = getClientId()
+      const token = localStorage.getItem('brewlite_token')
+      if (!token) return
+      const guestItems = useCartStore.getState().items
+      const dbItems = await fetchCart(clientId)
+      // Merge guest items into the user's DB cart
+      const merged = [...dbItems]
+      for (const g of guestItems) {
+        const idx = merged.findIndex(
+          (it) => it.productId === g.productId && it.size === g.size &&
+            JSON.stringify(it.toppings ?? []) === JSON.stringify(g.toppings ?? []),
+        )
+        if (idx >= 0) {
+          merged[idx] = { ...merged[idx], quantity: merged[idx].quantity + g.quantity }
+        } else {
+          merged.push(g)
+        }
+      }
+      useCartStore.setState({ items: merged })
+      void saveCart(clientId, merged)
+    }
+    void loadCart()
+
+    // Sync cart to backend when it changes (debounced), for logged-in users
+    const unsubscribe = useCartStore.subscribe((state) => {
+      const token = localStorage.getItem('brewlite_token')
+      if (!token) return
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = setTimeout(() => {
+        const clientId = getClientId()
+        void saveCart(clientId, state.items)
+      }, 500)
+    })
+
+    // On login/logout, reload or clear cart
+    const handleAuthChanged = () => {
+      const token = localStorage.getItem('brewlite_token')
+      const prevClientId = currentClientId.current
+      if (!token) {
+        // Save current cart to the previous user's DB cart before clearing
+        const items = useCartStore.getState().items
+        void saveCart(prevClientId, items).then(() => clearRemoteCart(prevClientId))
+        useCartStore.getState().clearCart()
+        try { useCartStore.persist.clearStorage() } catch {}
+        currentClientId.current = getClientId()
+      } else {
+        currentClientId.current = getClientId()
+        void loadCart()
+      }
+    }
+    window.addEventListener('brewlite:auth-changed', handleAuthChanged)
 
     return () => {
       unregisterCartBridge()
       window.removeEventListener('brewlite:cart-cleared', handleCartCleared)
+      window.removeEventListener('brewlite:auth-changed', handleAuthChanged)
+      unsubscribe()
+      if (saveTimer.current) clearTimeout(saveTimer.current)
     }
   }, [addItem])
 

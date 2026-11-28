@@ -52,3 +52,30 @@ export async function apiPatch<T = any>(path: string, body?: any, options?: Requ
   }
   return res.json()
 }
+
+export async function apiPut<T = any>(path: string, body?: any, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'PUT',
+    headers: authHeaders(options?.headers),
+    body: body ? JSON.stringify(body) : undefined,
+    ...options,
+  })
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => null)
+    throw new Error(errorBody?.message || `API PUT error (${res.status})`)
+  }
+  return res.json()
+}
+
+export async function apiDelete<T = any>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'DELETE',
+    headers: authHeaders(options?.headers),
+    ...options,
+  })
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => null)
+    throw new Error(errorBody?.message || `API DELETE error (${res.status})`)
+  }
+  return res.json().catch(() => ({} as T))
+}

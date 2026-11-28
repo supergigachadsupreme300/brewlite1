@@ -123,15 +123,31 @@ async function main() {
   for (const adminEmail of adminEmails) {
     const admin = await prisma.user.upsert({
       where: { email: adminEmail },
-      update: {},
+      update: { role: 'ADMIN' },
       create: {
         email: adminEmail,
         name: 'Admin',
         password: await bcrypt.hash('Admin@123', 10),
+        role: 'ADMIN',
       },
     })
     console.log(`✓ Đã tạo/cập nhật Admin: ${admin.email}`)
   }
+
+  // 5. Seed promo codes (admin-managed; seeded as non-expiring by default)
+  const promoCodes = [
+    'BREWLITE','COFFEE10','COFFEE20','WELCOME','NEWBIE','HELLO','FIRSTORDER',
+    'SUMMER','WINTER','SPRING','AUTUMN','VIP','GOLD','SILVER','STUDENT',
+    'TEACHER','BREWMASTER','DAILY','FLASH','WEEKEND',
+  ]
+  for (const code of promoCodes) {
+    await prisma.promoCode.upsert({
+      where: { code },
+      update: {},
+      create: { code, discount: 20000, expiresAt: null },
+    })
+  }
+  console.log(`✓ Đã nạp ${promoCodes.length} mã giảm giá vào bảng PromoCode`)
 
   console.log('\n🎉 Hoàn thành nạp dữ liệu mẫu!')
 }

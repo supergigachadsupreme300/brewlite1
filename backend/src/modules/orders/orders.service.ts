@@ -1,29 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common'
+import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '../../prisma/prisma.service'
 import { CreateOrderDto } from './dto/create-order.dto'
-
-const PROMO_CODES: Record<string, number> = {
-  BREWLITE: 20000,
-  COFFEE10: 20000,
-  COFFEE20: 20000,
-  WELCOME: 20000,
-  NEWBIE: 20000,
-  HELLO: 20000,
-  FIRSTORDER: 20000,
-  SUMMER: 20000,
-  WINTER: 20000,
-  SPRING: 20000,
-  AUTUMN: 20000,
-  VIP: 20000,
-  GOLD: 20000,
-  SILVER: 20000,
-  STUDENT: 20000,
-  TEACHER: 20000,
-  BREWMASTER: 20000,
-  DAILY: 20000,
-  FLASH: 20000,
-  WEEKEND: 20000,
-}
 import { UpdateOrderStatusDto, ValidOrderStatus } from './dto/update-order-status.dto'
 
 /**
@@ -68,20 +45,10 @@ export class OrdersService {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm.')
     }
 
-    // Validate promo code server-side and compute the final total from items.
-    let discount = 0
-    if (createOrderDto.promoCode) {
-      const code = createOrderDto.promoCode.trim().toUpperCase()
-      if (!(code in PROMO_CODES)) {
-        throw new BadRequestException('Mã khuyến mãi không hợp lệ.')
-      }
-      discount = PROMO_CODES[code]
-    }
     const subtotal = items.reduce(
       (sum, it) => sum + (it.lineTotal ?? it.quantity * it.unitPrice),
       0,
     )
-    const finalTotal = Math.max(0, subtotal - discount)
 
     // Resolve or fallback to default customer
     let targetUserId = userId
@@ -102,6 +69,29 @@ export class OrdersService {
 
     // Database transaction: Verify stock, create order, deduct stock
     return this.prisma.$transaction(async (tx) => {
+      // Resolve promo code from DB (admin-managed), validate expiry and usage
+      let discount = 0
+      const promoCodeRaw = createOrderDto.promoCode?.trim().toUpperCase()
+      if (promoCodeRaw) {
+        const promo = await tx.promoCode.findUnique({ where: { code: promoCodeRaw } })
+        if (!promo) {
+          throw new BadRequestException('Mã khuyến mãi không hợp lệ.')
+        }
+        if (promo.expiresAt && promo.expiresAt < new Date()) {
+          throw new BadRequestException('Mã khuyến mãi đã hết hạn.')
+        }
+        discount = promo.discount
+        if (targetUserId) {
+          const used = await tx.promoCodeUsage.findUnique({
+            where: { userId_code: { userId: targetUserId, code: promoCodeRaw } },
+          })
+          if (used) {
+            throw new BadRequestException('Mã khuyến mãi này đã được bạn sử dụng trước đó.')
+          }
+        }
+      }
+      const finalTotal = Math.max(0, subtotal - discount)
+
       // 1. Verify each product exists and has enough stock
       for (const item of items) {
         const product = await tx.product.findUnique({
@@ -168,6 +158,18 @@ export class OrdersService {
         }
       }
 
+        // Record promo code usage (one-time per user)
+        if (createOrderDto.promoCode && targetUserId) {
+          const code = createOrderDto.promoCode.trim().toUpperCase()
+          try {
+            await tx.promoCodeUsage.create({
+              data: { userId: targetUserId, code, orderId: createdOrder.id },
+            })
+          } catch (e) {
+            throw new BadRequestException('Mã khuyến mãi này đã được bạn sử dụng trước đó.')
+          }
+        }
+
        return this.toOrderResponse(createdOrder)
      })
    }
@@ -175,7 +177,7 @@ export class OrdersService {
   /**
    * Retrieves order details by ID
    */
-  async findOne(id: string) {
+  async findOne(id: string, user?: any) {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
@@ -193,13 +195,20 @@ export class OrdersService {
        throw new NotFoundException(`Đơn hàng #${id} không tồn tại.`)
      }
 
+      if (user && user.role !== 'ADMIN') {
+        const userId = user.sub ?? user.id
+        if (order.userId !== userId) {
+          throw new ForbiddenException('Bạn không có quyền xem đơn hàng này.')
+        }
+      }
+
      return this.toOrderResponse(order)
    }
 
   /**
    * Updates order status with strict lifecycle transition validation using assertTransition
    */
-  async updateStatus(id: string, updateDto: UpdateOrderStatusDto) {
+  async updateStatus(id: string, updateDto: UpdateOrderStatusDto, user?: any) {
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: { items: true },
@@ -208,8 +217,27 @@ export class OrdersService {
       throw new NotFoundException(`Đơn hàng #${id} không tồn tại.`)
     }
 
-    const currentStatus = order.status
+    if (!user) {
+      throw new UnauthorizedException('Cần đăng nhập để thay đổi trạng thái đơn hàng.')
+    }
+
+    const isAdmin = user?.role === 'ADMIN'
     const nextStatus = updateDto.status
+
+    // Non-admin users may only cancel their own orders that are still pending payment.
+    if (!isAdmin) {
+      if (nextStatus !== 'CANCELLED') {
+        throw new ForbiddenException('Chỉ admin mới được thay đổi trạng thái đơn hàng.')
+      }
+      if (order.userId !== user?.sub && order.userId !== user?.id) {
+        throw new ForbiddenException('Bạn không có quyền thao tác trên đơn hàng này.')
+      }
+      if (!['PENDING', 'PAYMENT_FAILED'].includes(order.status)) {
+        throw new ForbiddenException('Chỉ có thể hủy đơn đang chờ thanh toán.')
+      }
+    }
+
+    const currentStatus = order.status
 
     // Assert state machine transition
     assertTransition(currentStatus, nextStatus)

@@ -3,6 +3,7 @@ import { OrdersService } from './orders.service'
 import { CreateOrderDto } from './dto/create-order.dto'
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto'
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
+import { Roles, RolesGuard } from '../../common/guards/roles.guard'
 
 @Controller('orders')
 export class OrdersController {
@@ -21,19 +22,24 @@ export class OrdersController {
     return this.ordersService.findAll(req.user?.id)
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    return this.ordersService.findOne(id)
+  async findOne(@Param('id') id: string, @Req() req: any) {
+    return this.ordersService.findOne(id, req?.user)
   }
 
+  @UseGuards(JwtAuthGuard)
   @Patch(':id')
   async updateStatus(
     @Param('id') id: string,
     @Body() updateDto: UpdateOrderStatusDto,
+    @Req() req: any,
   ) {
-    return this.ordersService.updateStatus(id, updateDto)
+    return this.ordersService.updateStatus(id, updateDto, req?.user)
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   @Get()
   async findAll() {
     return this.ordersService.findAll()

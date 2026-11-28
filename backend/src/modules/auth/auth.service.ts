@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import * as bcrypt from 'bcrypt'
-import { resolveRole } from '../../common/admin.util'
+
 import { PrismaService } from '../../prisma/prisma.service'
 import { LoginDto } from './dto/login.dto'
 import { RegisterDto } from './dto/register.dto'
@@ -47,8 +47,8 @@ export class AuthService {
     return this.buildAuthResponse(user)
   }
 
-  private buildAuthResponse(user: { id: string; email: string; name: string | null }) {
-    const role = resolveRole(user.email)
+  private buildAuthResponse(user: { id: string; email: string; name: string | null; role: string }) {
+    const role = (user.role as 'ADMIN' | 'USER') ?? 'USER'
     const accessToken = this.jwt.sign({ sub: user.id, email: user.email, role })
     return {
       accessToken,

@@ -20,9 +20,30 @@ model User {
   password      String?
   loyaltyPoints Int      @default(0)
   orders        Order[]
+  promoUsages   PromoCodeUsage[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   role Role @default(USER)
+}
+
+model PromoCode {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  discount  Int      @default(20000)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PromoCodeUsage {
+  id        String   @id @default(cuid())
+  userId    String
+  code      String
+  orderId   String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, code])
 }
 
 model Product {
@@ -94,6 +115,9 @@ model CartItem {
   cartId    String
   productId String
   quantity  Int
+  unitPrice Float?
+  size      String?
+  toppings  String?
   cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())

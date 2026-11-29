@@ -116,13 +116,14 @@ export function CartProvider({
     })
 
     // On login/logout, reload or clear cart
-    const handleAuthChanged = () => {
+    const handleAuthChanged = async () => {
       const token = localStorage.getItem('brewlite_token')
       const prevClientId = currentClientId.current
       if (!token) {
-        // Save current cart to the previous user's DB cart before clearing
+        // Persist the current cart to the previous user's DB cart (keep it for next login)
         const items = useCartStore.getState().items
-        void saveCart(prevClientId, items).then(() => clearRemoteCart(prevClientId))
+        try { await saveCart(prevClientId, items) } catch {}
+        // Reset local UI cart, but keep the remote cart intact
         useCartStore.getState().clearCart()
         try { useCartStore.persist.clearStorage() } catch {}
         currentClientId.current = getClientId()

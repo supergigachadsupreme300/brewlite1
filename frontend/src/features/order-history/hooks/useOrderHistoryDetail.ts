@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { getOrderById } from '../services/orderHistoryApi';
+import { fetchOrderHistoryDetail } from '../services/orderHistoryApi';
 import { Order } from '../types';
 
 export function useOrderHistoryDetail(orderId: string) {
@@ -18,7 +18,7 @@ export function useOrderHistoryDetail(orderId: string) {
     setLoading(true);
     setError(null);
     try {
-      setOrder(await getOrderById(orderId));
+      setOrder(await fetchOrderHistoryDetail(orderId));
     } catch {
       setOrder(null);
       setError('Không tìm thấy đơn hàng hoặc không thể tải chi tiết.');

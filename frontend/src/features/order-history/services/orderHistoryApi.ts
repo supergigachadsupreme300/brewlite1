@@ -24,8 +24,10 @@ function getLocalOrders(): OrderDetail[] {
 export async function fetchOrderHistory(): Promise<OrderDetail[]> {
   try {
     const token = typeof window !== 'undefined' ? localStorage.getItem('brewlite_token') : null
-    const endpoint = token ? '/orders/me' : '/orders'
-    const response = await apiGet<OrderDetail[]>(endpoint, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
+    if (!token) {
+      throw new Error('Vui lòng đăng nhập để xem lịch sử đơn hàng.')
+    }
+    const response = await apiGet<OrderDetail[]>('/orders/me', { headers: { Authorization: `Bearer ${token}` } })
     const backendOrders = Array.isArray(response) ? response : []
     const localOrders = getLocalOrders()
     const byId = new Map<string, OrderDetail>()

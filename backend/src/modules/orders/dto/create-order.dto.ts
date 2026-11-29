@@ -5,7 +5,9 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator'
 import { Type } from 'class-transformer'
@@ -38,9 +40,11 @@ export class CreateOrderItemDto {
 
 export class CustomerPickupInfoDto {
   @IsString()
+  @MinLength(2)
   customerName!: string
 
   @IsString()
+  @Matches(/^(84|0[3|5|7|8|9])+([0-9]{8})\b/, { message: 'Số điện thoại không hợp lệ.' })
   customerPhone!: string
 
   @IsOptional()

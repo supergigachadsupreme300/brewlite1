@@ -3,7 +3,6 @@
 import { useState, useCallback } from 'react'
 import type { OrderCreatePayload, OrderDetail } from '../types'
 import { createOrder } from '../services/orderApi'
-import { useCartStore } from '../../cart/stores/cartStore'
 
 interface UseCreateOrderResult {
   submitOrder: (payload: OrderCreatePayload) => Promise<OrderDetail | null>
@@ -29,14 +28,7 @@ export function useCreateOrder(): UseCreateOrderResult {
       }
 
       const created = await createOrder(payload)
-      useCartStore.getState().clearCart()
-      if (typeof window !== 'undefined') {
-        try {
-          useCartStore.persist.clearStorage()
-        } catch {
-          // ignore
-        }
-      }
+      // Keep cart until payment succeeds (US-05); do not clear here.
       setOrder(created)
       setIsSuccess(true)
 

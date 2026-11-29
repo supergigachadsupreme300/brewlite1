@@ -45,6 +45,27 @@ describe('Backend OrdersService - Section 9.1 State Machine & Validation Unit Te
     })
   })
 
+  it('should throw BadRequestException when skipping multiple states (PENDING -> COMPLETED)', () => {
+    assert.throws(() => assertTransition('PENDING', 'COMPLETED'), {
+      name: 'BadRequestException',
+    })
+  })
+
+  it('should throw BadRequestException when skipping states (PREPARING -> COMPLETED)', () => {
+    assert.throws(() => assertTransition('PREPARING', 'COMPLETED'), {
+      name: 'BadRequestException',
+    })
+  })
+
+  it('should throw BadRequestException for an unknown/invalid status string', () => {
+    assert.throws(() => assertTransition('PENDING', 'abcd'), {
+      name: 'BadRequestException',
+    })
+    assert.throws(() => assertTransition('abcd', 'PAID'), {
+      name: 'BadRequestException',
+    })
+  })
+
   it('should throw BadRequestException when creating order with empty items array', async () => {
     const mockPrisma = {}
     const service = new OrdersService(mockPrisma)

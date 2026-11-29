@@ -1,8 +1,9 @@
 
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useCartStore } from '@/features/cart/stores/cartStore'
 import type {
   PaymentMethod,
   PaymentPayload,
@@ -16,6 +17,17 @@ export default function PaymentPage() {
   const [result, setResult] = useState<PaymentResult | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
+
+  useEffect(() => {
+    idempotencyKeyRef.current = crypto.randomUUID()
+  }, [orderId])
+
+  // Reuse one idempotency key per order so retries don't create duplicate payments.
+  const getIdempotencyKey = () => {
+    if (!idempotencyKeyRef.current) idempotencyKeyRef.current = crypto.randomUUID()
+    return idempotencyKeyRef.current
+  }
 
   async function handlePayment() {
     if (!orderId.trim()) {
@@ -28,10 +40,11 @@ export default function PaymentPage() {
     setError('')
     setResult(null)
 
+    const token = typeof window !== 'undefined' ? localStorage.getItem('brewlite_token') : null
     const payload: PaymentPayload = {
       orderId: orderId.trim(),
       method,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: getIdempotencyKey(),
     }
 
     try {
@@ -39,6 +52,7 @@ export default function PaymentPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify(payload),
       })
@@ -49,7 +63,20 @@ export default function PaymentPage() {
         throw new Error(data.message || 'Không thể xử lý thanh toán.')
       }
 
-      setResult(data as PaymentResult)
+      const res = data as PaymentResult
+      setResult(res)
+      // Clear cart only after successful payment (US-05).
+      if (res.paymentStatus === 'SUCCESS') {
+        try {
+          useCartStore.getState().clearCart()
+          useCartStore.persist.clearStorage()
+        } catch {
+          // ignore
+        }
+      } else {
+        // Allow retry with a new attempt after a failure.
+        idempotencyKeyRef.current = crypto.randomUUID()
+      }
     } catch (err) {
       setError(
         err instanceof Error

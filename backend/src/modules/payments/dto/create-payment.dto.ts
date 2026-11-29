@@ -7,7 +7,7 @@ export class CreatePaymentDto {
   orderId!: string
 
   @IsString()
-  @IsIn(['WALLET', 'CARD'])
+  @IsIn(['WALLET', 'CARD', 'MOMO', 'BANK_TRANSFER'])
   method!: string
 
   @IsString()

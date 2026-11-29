@@ -66,4 +66,41 @@ export class ProductsService {
             select: PRODUCT_DETAIL_SELECT,
         })
     }
+
+    // ===== Admin: create / update / delete =====
+    async create(data: { name: string; description?: string; imageUrl?: string; price: number; stock?: number }) {
+        return this.prisma.product.create({
+            data: {
+                name: data.name,
+                description: data.description ?? null,
+                imageUrl: data.imageUrl ?? null,
+                price: data.price,
+                stock: data.stock ?? 0,
+            },
+            select: PRODUCT_DETAIL_SELECT,
+        })
+    }
+
+    async update(id: string, data: Partial<{ name: string; description: string; imageUrl: string; price: number; stock: number }>) {
+        const existing = await this.prisma.product.findUnique({ where: { id }, select: { id: true } })
+        if (!existing) throw new NotFoundException(`Product "${id}" was not found`)
+        const updateData: any = {}
+        if (data.name !== undefined) updateData.name = data.name
+        if (data.description !== undefined) updateData.description = data.description
+        if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl
+        if (data.price !== undefined) updateData.price = data.price
+        if (data.stock !== undefined) updateData.stock = data.stock
+        return this.prisma.product.update({
+            where: { id },
+            data: updateData,
+            select: PRODUCT_DETAIL_SELECT,
+        })
+    }
+
+    async remove(id: string) {
+        const existing = await this.prisma.product.findUnique({ where: { id }, select: { id: true } })
+        if (!existing) throw new NotFoundException(`Product "${id}" was not found`)
+        await this.prisma.product.delete({ where: { id } })
+        return { success: true }
+    }
 }

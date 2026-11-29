@@ -9,8 +9,6 @@ export function OrderHistoryList() {
   const {
     orders,
     filteredOrders,
-    keyword,
-    setKeyword,
     status,
     setStatus,
     isLoading,
@@ -42,11 +40,9 @@ export function OrderHistoryList() {
         )}
 
         <OrderHistoryFilters
-          searchTerm={keyword}
-          onSearchChange={setKeyword}
           statusFilter={status}
           onStatusChange={setStatus}
-          onReset={() => { setKeyword(''); setStatus('ALL') }}
+          onReset={() => setStatus('ALL')}
         />
 
         <section className="mt-5 space-y-4" aria-live="polite">

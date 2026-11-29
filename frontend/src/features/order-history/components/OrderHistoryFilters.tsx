@@ -7,20 +7,14 @@ const statusLabels: Record<string, string> = {
 };
 
 export default function OrderHistoryFilters({
-  searchTerm, onSearchChange, statusFilter, onStatusChange, onReset,
+  statusFilter, onStatusChange, onReset,
 }: {
-  searchTerm: string;
-  onSearchChange: (value: string) => void;
   statusFilter: OrderHistoryStatusFilter;
   onStatusChange: (value: OrderHistoryStatusFilter) => void;
   onReset: () => void;
 }) {
   return (
-    <section aria-label="Tìm kiếm và lọc đơn hàng" className={styles.filterPanel}>
-      <label className={styles.field}>
-        TÌM THEO MÃ ĐƠN HÀNG
-        <input className={styles.input} value={searchTerm} onChange={(event) => onSearchChange(event.target.value)} placeholder="Nhập mã đơn hàng..." />
-      </label>
+    <section aria-label="Lọc đơn hàng" className={styles.filterPanel}>
       <label className={styles.field}>
         TRẠNG THÁI ĐƠN HÀNG
         <select className={styles.select} value={statusFilter} onChange={(event) => onStatusChange(event.target.value as OrderHistoryStatusFilter)}>
@@ -29,7 +23,7 @@ export default function OrderHistoryFilters({
         </select>
       </label>
       <div className={styles.filterActions}>
-        <button className={styles.resetButton} type="button" onClick={onReset} disabled={!searchTerm && statusFilter === 'ALL'}>
+        <button className={styles.resetButton} type="button" onClick={onReset} disabled={statusFilter === 'ALL'}>
           Xóa bộ lọc
         </button>
       </div>

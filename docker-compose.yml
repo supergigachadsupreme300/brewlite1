@@ -29,10 +29,8 @@ services:
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@example.com}
     ports:
       - '8000:8000'
-    volumes:
-      - ./backend:/usr/src/app
-      - /usr/src/app/node_modules
-    command: sh -c "npx prisma db push --skip-generate --accept-data-loss && node prisma/seed.mjs && npm run start:dev"
+    volumes: []
+    command: sh -c "npx prisma generate && npx prisma db push --accept-data-loss && node prisma/seed.mjs && npm run start:dev"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/products >/dev/null 2>&1"]
       interval: 5s

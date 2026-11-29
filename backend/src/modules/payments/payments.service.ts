@@ -38,6 +38,9 @@ export class PaymentsService {
       throw new NotFoundException('Order not found')
     }
 
+    // Use the payment method already chosen on the order; fall back to the request.
+    const method = order.paymentMethod || dto.method
+
     if (!Number.isFinite(order.total) || order.total <= 0) {
       throw new BadRequestException('Order total must be greater than zero')
     }
@@ -55,7 +58,7 @@ export class PaymentsService {
         data: {
           orderId: order.id,
           amount: order.total,
-          method: dto.method,
+          method,
           status: 'PENDING',
           idempotencyKey: dto.idempotencyKey,
         },
@@ -71,7 +74,7 @@ export class PaymentsService {
 
       await tx.order.update({
         where: { id: order.id },
-        data: { status: orderStatus },
+        data: { status: orderStatus, paymentMethod: method },
       })
 
       // Award loyalty points when an order is successfully paid.

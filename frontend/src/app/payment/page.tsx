@@ -13,14 +13,36 @@ import type {
 export default function PaymentPage() {
   const searchParams = useSearchParams()
   const [orderId, setOrderId] = useState(searchParams.get('orderId') || '')
-  const [method, setMethod] = useState<PaymentMethod>('WALLET')
+  const [orderMethod, setOrderMethod] = useState<PaymentMethod | null>(null)
+  // method selection removed; use order's stored method
+  const [loadingOrder, setLoadingOrder] = useState(false)
   const [result, setResult] = useState<PaymentResult | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
 
+  // Fetch the order to display its stored payment method (no re-selection).
   useEffect(() => {
     idempotencyKeyRef.current = crypto.randomUUID()
+    if (!orderId.trim()) {
+      setOrderMethod(null)
+      return
+    }
+    setLoadingOrder(true)
+    fetch(`http://localhost:8000/orders/${encodeURIComponent(orderId.trim())}`, {
+      headers: {
+        ...(typeof window !== 'undefined' && localStorage.getItem('brewlite_token')
+          ? { Authorization: `Bearer ${localStorage.getItem('brewlite_token')}` }
+          : {}),
+      },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.paymentMethod) setOrderMethod(data.paymentMethod as PaymentMethod)
+        else setOrderMethod(null)
+      })
+      .catch(() => setOrderMethod(null))
+      .finally(() => setLoadingOrder(false))
   }, [orderId])
 
   // Reuse one idempotency key per order so retries don't create duplicate payments.
@@ -43,7 +65,7 @@ export default function PaymentPage() {
     const token = typeof window !== 'undefined' ? localStorage.getItem('brewlite_token') : null
     const payload: PaymentPayload = {
       orderId: orderId.trim(),
-      method,
+      method: (orderMethod || 'WALLET') as PaymentMethod,
       idempotencyKey: getIdempotencyKey(),
     }
 
@@ -108,32 +130,12 @@ export default function PaymentPage() {
 
         <p className="mb-3 text-sm font-medium">Phương thức thanh toán</p>
 
-        <div className="mb-6 grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => setMethod('WALLET')}
-            className={`rounded-lg border p-4 text-left ${
-              method === 'WALLET'
-                ? 'border-blue-600 bg-blue-50 text-blue-700'
-                : 'border-gray-300'
-            }`}
-          >
-            <span className="block font-semibold">Ví điện tử</span>
-            <span className="mt-1 block text-sm">WALLET</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMethod('CARD')}
-            className={`rounded-lg border p-4 text-left ${
-              method === 'CARD'
-                ? 'border-blue-600 bg-blue-50 text-blue-700'
-                : 'border-gray-300'
-            }`}
-          >
-            <span className="block font-semibold">Thẻ</span>
-            <span className="mt-1 block text-sm">CARD</span>
-          </button>
+        <div className="mb-6 rounded-lg border border-gray-300 bg-gray-50 px-4 py-3 text-sm">
+          {loadingOrder
+            ? 'Đang tải phương thức thanh toán của đơn...'
+            : orderMethod
+              ? `Phương thức đã chọn trong đơn: ${orderMethod === 'WALLET' ? 'Ví điện tử' : orderMethod === 'CARD' ? 'Thẻ' : orderMethod}`
+              : 'Đơn hàng chưa có phương thức thanh toán (mặc định Ví điện tử).'}
         </div>
 
         <button

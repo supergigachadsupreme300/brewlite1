@@ -182,3 +182,63 @@ Suggested process:
 7. Merge into `main` after approval.
 
 Further docs: see `docs/TEAM_GIT_WORKFLOW.md`.
+
+
+## Testing
+
+### Automated tests (backend)
+
+```bash
+cd backend
+npm test
+```
+
+Runs `node --test` over:
+- `test/orders.service.test.mjs` — Order state machine (§9.1), empty-items validation, concurrency guard.
+- `test/payments.service.test.mjs` — payment idempotency.
+
+**Where to see results:** console output lists each test with `✓ PASS` / `✗ FAIL` and a final summary `X passed, Y failed`. All 12 tests should pass.
+
+> Note: in this environment dependencies live under `backend/prisma/node_modules`, so run with
+> `NODE_PATH=backend/prisma/node_modules npm test` (PowerShell: `$env:NODE_PATH='...'; npm test`).
+
+### Test 1 — Đồng thời đặt hàng (concurrency / không bán quá tồn kho)
+
+**Mục đích:** Đảm bảo khi nhiều khách đặt cùng lúc, tồn kho không bị âm (oversell).
+**Cách test tự động:** test `should throw ConflictException when stock deduction loses the race (count 0)` mock `updateMany` trả `count: 0` và kiểm tra `create()` throw `ConflictException`.
+
+**Cách test thủ công (curl, 2 terminal):**
+```bash
+# Terminal 1 & 2 chạy đồng thời (cùng lúc):
+curl -X POST http://localhost:8000/orders -H "Content-Type: application/json" -H "Authorization: Bearer <TOKEN>" \
+  -d '{"items":[{"productId":"prod_muoi_03","quantity":3,"unitPrice":39000,"lineTotal":117000}],"total":117000,"customerInfo":{"customerName":"A","customerPhone":"0912345678"}}'
+```
+Chạy 2 lệnh cùng lúc với stock = 5 (hoặc ít hơn 6). Kết quả mong đợi: một request thành công, request còn lại trả `409 Conflict` ("không đủ tồn kho / có thể vừa bị đặt bởi giao dịch khác"). Kiểm tra `GET /products` → stock không âm.
+
+### Test 2 — Thanh toán nhiều lần 1 đơn hàng (idempotency)
+
+**Mục đích:** Gửi cùng một `Idempotency-Key` nhiều lần không tạo thanh toán/đơn trùng, không trừ tiền 2 lần.
+**Cách test tự động:** 2 test trong `payments.service.test.mjs`:
+- Reuse key → trả về payment cũ (không tạo mới).
+- Reuse key với order/method khác → throw `ConflictException`.
+
+**Cách test thủ công (curl):**
+```bash
+KEY=$(uuidgen)
+# Gọi 2 lần với cùng KEY:
+curl -X POST http://localhost:8000/payments -H "Content-Type: application/json" \
+  -d "{\"orderId\":\"<ORDER_ID>\",\"method\":\"WALLET\",\"idempotencyKey\":\"$KEY\"}"
+curl -X POST http://localhost:8000/payments -H "Content-Type: application/json" \
+  -d "{\"orderId\":\"<ORDER_ID>\",\"method\":\"WALLET\",\"idempotencyKey\":\"$KEY\"}"
+```
+Kết quả mong đợi: cả 2 trả cùng `paymentId`; chỉ có 1 bản ghi Payment trong DB; order status chỉ chuyển 1 lần.
+
+### Xem kết quả ở đâu
+- **Automated:** terminal output của `npm test` (pass/fail từng test + tổng kết).
+- **Manual:** response JSON của curl/Postman; kiểm tra DB qua `GET /orders/:id`, `GET /products`, hoặc Prisma Studio (`npx prisma studio`).
+
+
+## Test accounts
+
+- **Customer:** `customer@brewlite.com` / `Password@123` (role USER) — has orders in all 7 statuses.
+- **Admin:** `admin@example.com` / `Admin@123` (role ADMIN) — full permissions.

@@ -88,7 +88,7 @@ export function OrderHistoryList() {
           )}
 
           {!isLoading && !error && filteredOrders.map((order) => (
-            <OrderHistoryCard key={order.id} order={order} />
+            <OrderHistoryCard key={order.id} order={order} onChanged={() => void reload()} />
           ))}
         </section>
 

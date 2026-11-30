@@ -14,7 +14,7 @@ import { UpdateOrderStatusDto, ValidOrderStatus } from './dto/update-order-statu
 export const ALLOWED_TRANSITIONS: Record<ValidOrderStatus, ValidOrderStatus[]> = {
   PENDING: ['PAID', 'PAYMENT_FAILED', 'CANCELLED'],
   PAYMENT_FAILED: ['PAID', 'CANCELLED'],
-  PAID: ['PREPARING'],
+  PAID: ['PREPARING', 'CANCELLED'],
   PREPARING: ['READY', 'CANCELLED'],
   READY: ['COMPLETED'],
   COMPLETED: [],
@@ -30,6 +30,9 @@ export function assertTransition(currentStatus: string, nextStatus: string): voi
   }
 }
 
+const SIZE_PRICE_DELTAS: Record<string, number> = { S: -5000, M: 0, L: 10000 }
+const TOPPING_PRICES: Record<string, number> = { pearl: 8000, cream: 10000, caramel: 7000 }
+
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -44,11 +47,6 @@ export class OrdersService {
     if (!items || items.length === 0) {
       throw new BadRequestException('Đơn hàng phải có ít nhất 1 sản phẩm.')
     }
-
-    const subtotal = items.reduce(
-      (sum, it) => sum + (it.lineTotal ?? it.quantity * it.unitPrice),
-      0,
-    )
 
     // Resolve or fallback to default customer
     let targetUserId = userId
@@ -67,7 +65,7 @@ export class OrdersService {
       }
     }
 
-    // Database transaction: Verify stock, create order, deduct stock
+    // Database transaction: verify stock, compute price server-side, create order
     return this.prisma.$transaction(async (tx) => {
       // Resolve promo code from DB (admin-managed), validate expiry and usage
       let discount = 0
@@ -90,9 +88,9 @@ export class OrdersService {
           }
         }
       }
-      const finalTotal = Math.max(0, subtotal - discount)
 
-      // 1. Verify each product exists and has enough stock
+      // Verify each product exists, has enough stock, and compute price server-side
+      const computedItems: { productId: string; quantity: number; size: string | null; toppings: string | null; unitPrice: number; lineTotal: number }[] = []
       for (const item of items) {
         const product = await tx.product.findUnique({
           where: { id: item.productId },
@@ -107,28 +105,58 @@ export class OrdersService {
             `Sản phẩm "${product.name}" hiện không đủ tồn kho (Còn lại: ${product.stock}, yêu cầu: ${item.quantity}).`,
           )
         }
+
+        // Validate size
+        const size = item.size ? String(item.size).trim().toUpperCase() : null
+        if (size && !(size in SIZE_PRICE_DELTAS)) {
+          throw new BadRequestException(`Size "${item.size}" không hợp lệ.`)
+        }
+        // Validate toppings
+        const toppings = Array.isArray(item.toppings) ? item.toppings.map((t) => String(t).trim()).filter(Boolean) : []
+        for (const t of toppings) {
+          if (!(t in TOPPING_PRICES)) {
+            throw new BadRequestException(`Topping "${t}" không hợp lệ.`)
+          }
+        }
+        const sizeDelta = size ? SIZE_PRICE_DELTAS[size] : 0
+        const toppingTotal = toppings.reduce((s, t) => s + TOPPING_PRICES[t], 0)
+        const unitPrice = product.price + sizeDelta + toppingTotal
+        const lineTotal = unitPrice * item.quantity
+
+        computedItems.push({
+          productId: item.productId,
+          quantity: item.quantity,
+          size,
+          toppings: toppings.length ? toppings.join(',') : null,
+          unitPrice,
+          lineTotal,
+        })
       }
 
-      // 2. Create Order & OrderItems in PENDING status
-       const createdOrder = await tx.order.create({
-         data: {
-           userId: targetUserId,
-           total: finalTotal,
-           status: 'PENDING',
-           customerName: createOrderDto.customerInfo?.customerName,
-           customerPhone: createOrderDto.customerInfo?.customerPhone,
-           pickupType: createOrderDto.customerInfo?.pickupType,
-           tableNumber: createOrderDto.customerInfo?.tableNumber,
-           note: createOrderDto.customerInfo?.note,
-           paymentMethod: createOrderDto.paymentMethod,
-           items: {
-            create: items.map((item) => ({
+      const subtotal = computedItems.reduce((s, it) => s + it.lineTotal, 0)
+      const finalTotal = Math.max(0, subtotal - discount)
+
+      // Create Order & OrderItems in PENDING status
+      const createdOrder = await tx.order.create({
+        data: {
+          userId: targetUserId,
+          total: finalTotal,
+          status: 'PENDING',
+          customerName: createOrderDto.customerInfo?.customerName,
+          customerPhone: createOrderDto.customerInfo?.customerPhone,
+          pickupType: createOrderDto.customerInfo?.pickupType,
+          tableNumber: createOrderDto.customerInfo?.tableNumber,
+          note: createOrderDto.customerInfo?.note,
+          paymentMethod: createOrderDto.paymentMethod,
+          promoCode: createOrderDto.promoCode ? createOrderDto.promoCode.trim().toUpperCase() : null,
+          items: {
+            create: computedItems.map((item) => ({
               productId: item.productId,
               quantity: item.quantity,
-              size: item.size || null,
-              toppings: Array.isArray(item.toppings) ? item.toppings.join(',') : item.toppings || null,
+              size: item.size,
+              toppings: item.toppings,
               unitPrice: item.unitPrice,
-              lineTotal: item.lineTotal ?? item.quantity * item.unitPrice,
+              lineTotal: item.lineTotal,
             })),
           },
         },
@@ -142,37 +170,20 @@ export class OrdersService {
         },
       })
 
-      // 3. Atomically deduct stock, but only if enough stock remains.
-      //    The condition `stock >= quantity` is evaluated by the DB in one statement,
-      //    so concurrent orders cannot oversell even without a version column.
-      for (const item of items) {
-        const result = await tx.product.updateMany({
-          where: { id: item.productId, stock: { gte: item.quantity } },
-          data: { stock: { decrement: item.quantity } },
-        })
-
-        if (result.count === 0) {
-          throw new ConflictException(
-            `Sản phẩm mã "${item.productId}" không đủ tồn kho (có thể vừa bị đặt bởi giao dịch khác). Vui lòng thử lại.`,
-          )
+      // Record promo code usage (one-time per user)
+      if (promoCodeRaw && targetUserId) {
+        try {
+          await tx.promoCodeUsage.create({
+            data: { userId: targetUserId, code: promoCodeRaw, orderId: createdOrder.id },
+          })
+        } catch (e) {
+          throw new BadRequestException('Mã khuyến mãi này đã được bạn sử dụng trước đó.')
         }
       }
 
-        // Record promo code usage (one-time per user)
-        if (createOrderDto.promoCode && targetUserId) {
-          const code = createOrderDto.promoCode.trim().toUpperCase()
-          try {
-            await tx.promoCodeUsage.create({
-              data: { userId: targetUserId, code, orderId: createdOrder.id },
-            })
-          } catch (e) {
-            throw new BadRequestException('Mã khuyến mãi này đã được bạn sử dụng trước đó.')
-          }
-        }
-
-       return this.toOrderResponse(createdOrder)
-     })
-   }
+      return this.toOrderResponse(createdOrder)
+    })
+  }
 
   /**
    * Retrieves order details by ID
@@ -232,8 +243,8 @@ export class OrdersService {
       if (order.userId !== user?.sub && order.userId !== user?.id) {
         throw new ForbiddenException('Bạn không có quyền thao tác trên đơn hàng này.')
       }
-      if (!['PENDING', 'PAYMENT_FAILED'].includes(order.status)) {
-        throw new ForbiddenException('Chỉ có thể hủy đơn đang chờ thanh toán.')
+      if (!['PENDING', 'PAYMENT_FAILED', 'PAID'].includes(order.status)) {
+        throw new ForbiddenException('Chỉ có thể hủy đơn đang chờ thanh toán hoặc đã thanh toán.')
       }
     }
 
@@ -243,6 +254,25 @@ export class OrdersService {
     assertTransition(currentStatus, nextStatus)
 
     return this.prisma.$transaction(async (tx) => {
+      // Deduct stock when transitioning to PAID (atomic guard).
+      if (nextStatus === 'PAID') {
+        const fullOrder = await tx.order.findUnique({
+          where: { id },
+          include: { items: true },
+        })
+        for (const item of fullOrder?.items ?? []) {
+          const r = await tx.product.updateMany({
+            where: { id: item.productId, stock: { gte: item.quantity } },
+            data: { stock: { decrement: item.quantity } },
+          })
+          if (r.count === 0) {
+            throw new ConflictException(
+              `Sản phẩm mã "${item.productId}" không đủ tồn kho. Vui lòng thử lại.`,
+            )
+          }
+        }
+      }
+
       const updated = await tx.order.update({
         where: { id },
         data: { status: nextStatus },
@@ -257,12 +287,48 @@ export class OrdersService {
         },
       })
 
-      // Restore stock when an order is cancelled (stock was deducted at creation).
-      if (nextStatus === 'CANCELLED') {
+      // Restore stock when an order is cancelled, but only if stock was deducted
+      // (i.e. the order had reached PAID or later).
+      if (nextStatus === 'CANCELLED' && ['PAID', 'PREPARING', 'READY'].includes(order.status)) {
         for (const item of order.items) {
           await tx.product.updateMany({
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
+          })
+        }
+        // Refund loyalty points if the order had been paid (never below 0).
+        if (order.userId) {
+          const points = Math.floor((order.total ?? 0) / 1000)
+          if (points > 0) {
+            const u = await tx.user.findUnique({ where: { id: order.userId } })
+            const current = u?.loyaltyPoints ?? 0
+            const next = Math.max(0, current - points)
+            await tx.user.update({
+              where: { id: order.userId },
+              data: { loyaltyPoints: next },
+            })
+          }
+        }
+      }
+
+      // On cancel: remove promo code usage so it can be reused.
+      if (nextStatus === 'CANCELLED' && order.promoCode && order.userId) {
+        try {
+          await tx.promoCodeUsage.delete({
+            where: { userId_code: { userId: order.userId, code: order.promoCode } },
+          })
+        } catch (e) {
+          // ignore if not exists
+        }
+      }
+
+      // Award loyalty points when transitioning to PAID.
+      if (nextStatus === 'PAID' && order.userId) {
+        const points = Math.floor((order.total ?? 0) / 1000)
+        if (points > 0) {
+          await tx.user.update({
+            where: { id: order.userId },
+            data: { loyaltyPoints: { increment: points } },
           })
         }
       }

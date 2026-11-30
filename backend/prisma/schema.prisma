@@ -73,6 +73,7 @@ model Order {
   tableNumber   String?
   note          String?
   paymentMethod String?
+  promoCode     String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 }

@@ -178,13 +178,24 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   )}
 
                   {order.status === 'PAID' && (
-                    <button
-                      onClick={() => onStatusChange('PREPARING')}
-                      disabled={isUpdating}
-                      className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50"
-                    >
-                      Barista nhận pha chế (PREPARING)
-                    </button>
+                    <>
+                      <button
+                        onClick={() => onStatusChange('PREPARING')}
+                        disabled={isUpdating}
+                        className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50"
+                      >
+                        Barista nhận pha chế (PREPARING)
+                      </button>
+                      {(isAdmin || isOwner) && (
+                        <button
+                          onClick={() => onStatusChange('CANCELLED')}
+                          disabled={isUpdating}
+                          className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-semibold disabled:opacity-50"
+                        >
+                          Hủy đơn (CANCELLED)
+                        </button>
+                      )}
+                    </>
                   )}
 
                   {order.status === 'PREPARING' && (

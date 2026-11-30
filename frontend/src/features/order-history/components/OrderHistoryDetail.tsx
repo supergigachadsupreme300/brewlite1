@@ -9,7 +9,15 @@ const statusLabels: Record<string, string> = {
   READY: 'Sẵn sàng nhận', COMPLETED: 'Đã hoàn thành', PAYMENT_FAILED: 'Thanh toán thất bại', CANCELLED: 'Đã hủy',
 };
 
-export default function OrderHistoryDetail({ order }: { order: Order }) {
+export default function OrderHistoryDetail({
+  order,
+  isUpdating = false,
+  onCancel,
+}: {
+  order: Order;
+  isUpdating?: boolean;
+  onCancel?: (nextStatus: 'CANCELLED') => Promise<boolean> | void;
+}) {
   const items = order.items || [];
   const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
   const itemsSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
@@ -42,6 +50,24 @@ export default function OrderHistoryDetail({ order }: { order: Order }) {
           </section>
         )}
       </div>
+      {(order.status === 'PENDING' || order.status === 'PAID' || order.status === 'PAYMENT_FAILED') && (
+        <section className={styles.panel}>
+          <h2>Thao tác</h2>
+          <div className={styles.infoRows}>
+            {(order.status === 'PENDING' || order.status === 'PAYMENT_FAILED') && (
+              <a href={`/payment?orderId=${order.id}`} className={styles.primaryButton}>Thanh toán đơn hàng</a>
+            )}
+            <button
+              className={styles.secondaryButton}
+              type="button"
+              disabled={isUpdating}
+              onClick={() => onCancel?.('CANCELLED')}
+            >
+              {isUpdating ? 'Đang hủy...' : 'Hủy đơn hàng'}
+            </button>
+          </div>
+        </section>
+      )}
       <section className={styles.panel}>
         <h2>Sản phẩm trong đơn hàng</h2>
         {items.length === 0 ? <p className={styles.stateText}>Không có thông tin sản phẩm trong dữ liệu đơn hàng.</p> : (

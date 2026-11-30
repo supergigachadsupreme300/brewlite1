@@ -11,11 +11,12 @@ async function main() {
   // 1. Tạo User mẫu
   const user = await prisma.user.upsert({
     where: { email: 'customer@brewlite.com' },
-    update: {},
+    update: { password: await bcrypt.hash('Password@123', 10) },
     create: {
       email: 'customer@brewlite.com',
       name: 'Hoàng Long (Khách hàng mẫu)',
       loyaltyPoints: 120,
+      password: await bcrypt.hash('Password@123', 10),
     },
   })
   console.log(`✓ Đã tạo/cập nhật User: ${user.name} (${user.id})`)
@@ -112,6 +113,43 @@ async function main() {
     console.log(`✓ Đã tạo Đơn hàng mẫu: ${order.id} (Trạng thái: ${order.status}, Tổng tiền: ${order.total}đ, gồm ${order.items.length} món)`)
   } else {
     console.log(`ℹ Đã có đơn hàng mẫu trong hệ thống (ID: ${existingOrder.id})`)
+  }
+
+  // 3b. Tạo các đơn hàng mẫu ở mọi trạng thái (để test state machine / UI)
+  const sampleItems = [
+    { productId: 'prod_muoi_03', quantity: 1, size: 'M', unitPrice: 39000, lineTotal: 39000 },
+    { productId: 'prod_tradao_05', quantity: 1, size: 'L', unitPrice: 42000, lineTotal: 42000 },
+  ]
+  const sampleStatuses = ['PENDING', 'PAID', 'PREPARING', 'READY', 'COMPLETED', 'PAYMENT_FAILED', 'CANCELLED']
+  for (let i = 0; i < sampleStatuses.length; i++) {
+    const status = sampleStatuses[i]
+    const orderId = `BL-TEST-${status}`
+    const existing = await prisma.order.findUnique({ where: { id: orderId } })
+    if (existing) continue
+    const order = await prisma.order.create({
+      data: {
+        id: orderId,
+        userId: user.id,
+        total: 81000,
+        status,
+        customerName: 'Khách mẫu',
+        customerPhone: '0912345678',
+        pickupType: 'AT_COUNTER',
+        paymentMethod: status === 'PAID' || status === 'PREPARING' || status === 'READY' || status === 'COMPLETED' ? 'WALLET' : null,
+        items: { create: sampleItems },
+      },
+    })
+    if (status === 'PAID' || status === 'PREPARING' || status === 'READY' || status === 'COMPLETED') {
+      await prisma.payment.create({
+        data: { orderId: order.id, amount: 81000, method: 'WALLET', status: 'SUCCESS', idempotencyKey: `seed-${status}` },
+      })
+    }
+    if (status === 'PAYMENT_FAILED') {
+      await prisma.payment.create({
+        data: { orderId: order.id, amount: 81000, method: 'WALLET', status: 'FAILED', idempotencyKey: `seed-${status}` },
+      })
+    }
+    console.log(`✓ Đã tạo đơn mẫu: ${orderId} (${status})`)
   }
 
   // 4. Tạo tài khoản admin (email phải trùng ADMIN_EMAILS trong .env)

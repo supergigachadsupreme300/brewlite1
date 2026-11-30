@@ -6,6 +6,8 @@ import {
   CartProvider,
 } from '../features/cart'
 
+import { AuthGuard } from '../components/common/AuthGuard'
+
 export const metadata = {
   title: 'BrewLite',
   description: 'BrewLite frontend scaffold',
@@ -20,11 +22,13 @@ export default function RootLayout({
     <html lang="vi">
       <body>
         <CartProvider>
-          <CartBadge />
+          <AuthGuard>
+            <CartBadge />
 
-          <main className="min-h-screen bg-gray-50 text-gray-900">
-            {children}
-          </main>
+            <main className="min-h-screen bg-gray-50 text-gray-900">
+              {children}
+            </main>
+          </AuthGuard>
         </CartProvider>
       </body>
     </html>

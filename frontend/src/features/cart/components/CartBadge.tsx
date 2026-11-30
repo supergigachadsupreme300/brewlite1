@@ -24,6 +24,7 @@ export function CartBadge() {
   function handleLogout() {
     localStorage.removeItem('brewlite_token')
     localStorage.removeItem('brewlite_user_id')
+    localStorage.removeItem('brewlite_user_role')
     setIsLoggedIn(false)
     window.dispatchEvent(new CustomEvent('brewlite:auth-changed'))
     window.location.href = '/auth/login'
